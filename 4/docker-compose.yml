@@ -1,0 +1,148 @@
+services:
+  sqltrinomigr1:
+    image: postgres:16
+    container_name: sqltrinomigr1
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: database1
+    ports:
+      - "5432:5432"
+    volumes:
+      - sqltrinomigr1-data:/var/lib/postgresql/data
+      - ./init_db1.sql:/docker-entrypoint-initdb.d/init_db1.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d database1 -h localhost || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    networks: [trino_net]
+
+  sqltrinomigr2:
+    image: postgres:16
+    container_name: sqltrinomigr2
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: database2
+    ports:
+      - "5434:5432"
+    volumes:
+      - sqltrinomigr2-data:/var/lib/postgresql/data
+      - ./init_db2.sql:/docker-entrypoint-initdb.d/init_db2.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d database2 -h localhost || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    networks: [trino_net]
+
+  trino-coordinator:
+    image: trinodb/trino:latest
+    container_name: trino-coordinator
+    depends_on:
+      sqltrinomigr1:
+        condition: service_healthy
+      sqltrinomigr2:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./etc-coordinator:/etc/trino:ro
+      - trino-coord-data:/data/trino
+      - ./catalog:/catalog:ro
+    entrypoint:
+      - /bin/sh
+      - -lc
+      - >
+        mkdir -p /data/trino &&
+        chown -R 1000:1000 /data/trino &&
+        exec /usr/lib/trino/bin/launcher run --etc-dir /etc/trino
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -fsS http://localhost:8080/v1/info/state | grep -q ACTIVE" ]
+      interval: 10s
+      timeout: 5s
+      retries: 60
+      start_period: 60s
+    restart: unless-stopped
+    networks: [ trino_net ]
+
+  trino-worker-1:
+    image: trinodb/trino:latest
+    container_name: trino-worker-1
+    depends_on:
+      trino-coordinator:
+        condition: service_healthy
+    volumes:
+      - ./etc-worker:/etc/trino:ro
+      - trino-worker1-data:/data/trino
+      - ./catalog:/catalog:ro
+    entrypoint:
+      - /bin/sh
+      - -lc
+      - >
+        mkdir -p /data/trino &&
+        chown -R 1000:1000 /data/trino &&
+        exec /usr/lib/trino/bin/launcher run --etc-dir /etc/trino
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -fsS http://localhost:8080/v1/info/state | grep -q ACTIVE" ]
+      interval: 10s
+      timeout: 3s
+      retries: 15
+      start_period: 25s
+    restart: unless-stopped
+    networks: [ trino_net ]
+
+  trino-worker-2:
+    image: trinodb/trino:latest
+    container_name: trino-worker-2
+    depends_on:
+      trino-coordinator:
+        condition: service_healthy
+    volumes:
+      - ./etc-worker:/etc/trino:ro
+      - trino-worker2-data:/data/trino
+      - ./catalog:/catalog:ro
+    entrypoint: [ "/bin/sh","-lc","mkdir -p /data/trino && chown -R 1000:1000 /data/trino && exec /usr/lib/trino/bin/launcher run --etc-dir /etc/trino" ]
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -fsS http://localhost:8080/v1/info/state | grep -q ACTIVE" ]
+      interval: 10s
+      timeout: 3s
+      retries: 15
+      start_period: 25s
+    restart: unless-stopped
+    networks: [ trino_net ]
+
+  trino-worker-3:
+    image: trinodb/trino:latest
+    container_name: trino-worker-3
+    depends_on:
+      trino-coordinator:
+        condition: service_healthy
+    volumes:
+      - ./etc-worker:/etc/trino:ro
+      - trino-worker3-data:/data/trino
+      - ./catalog:/catalog:ro
+    entrypoint: [ "/bin/sh","-lc","mkdir -p /data/trino && chown -R 1000:1000 /data/trino && exec /usr/lib/trino/bin/launcher run --etc-dir /etc/trino" ]
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -fsS http://localhost:8080/v1/info/state | grep -q ACTIVE" ]
+      interval: 10s
+      timeout: 3s
+      retries: 15
+      start_period: 25s
+    restart: unless-stopped
+    networks: [ trino_net ]
+
+volumes:
+  sqltrinomigr1-data:
+  sqltrinomigr2-data:
+  trino-coord-data:
+  trino-worker1-data:
+  trino-worker2-data:
+  trino-worker3-data:
+
+networks:
+  trino_net:
+    driver: bridge
